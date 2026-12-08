@@ -1,40 +1,69 @@
-name: Build APK
+name: Build Voice Party APK
+
 on:
   push:
-    branches: [ main ]
+    branches: [ main, master ]
   workflow_dispatch:
+
+permissions:
+  contents: write
+
 jobs:
-  build:
+  build-apk:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - name: Unzip Project
-        run: |
-          unzip -q "Deep130209-Android-Project.zip" -d extracted
-          INNER=$(find extracted -name "gradlew" -printf '%h\n' | head -n 1)
-          echo "PROJECT_DIR=$INNER" >> $GITHUB_ENV
-          echo "Inner: $INNER"
-          ls "$INNER"
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
-          java-version: '17'
-          distribution: 'temurin'
-      - name: Create Debug Keystore
+          java-version: "17"
+          distribution: temurin
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Ensure debug keystore and env exist
         run: |
-          keytool -genkeypair -v -keystore debug.keystore -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -storepass android -keypass android -dname "CN=Android Debug,O=Android,C=US"
-          cp debug.keystore extracted/debug.keystore || true
-          cp debug.keystore "$PROJECT_DIR/debug.keystore" || true
-          cp debug.keystore "$PROJECT_DIR/app/debug.keystore" || true
-          mkdir -p ~/.android && cp debug.keystore ~/.android/debug.keystore || true
-      - name: Build APK
+          if [ ! -f debug.keystore ] && [ -f debug.keystore.base64 ]; then
+            base64 -d debug.keystore.base64 > debug.keystore
+          fi
+          if [ ! -f debug.keystore ]; then
+            keytool -genkeypair -v \
+              -keystore debug.keystore \
+              -storepass android \
+              -alias androiddebugkey \
+              -keypass android \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+          fi
+          if [ ! -f .env ] && [ -f .env.example ]; then
+            cp .env.example .env
+          fi
+
+      - name: Build Debug APK
+        run: ./gradlew :app:assembleDebug
+
+      - name: Prepare APK for download
         run: |
-          cd "$PROJECT_DIR"
-          chmod +x gradlew
-          ./gradlew assembleDebug
-          find . -name "*.apk"
-      - name: Upload APK
+          mkdir -p dist
+          cp app/build/outputs/apk/debug/app-debug.apk dist/VoiceParty.apk
+
+      - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: app-debug-apk
-          path: extracted/**/*.apk
+          name: VoiceParty-APK
+          path: dist/VoiceParty.apk
+
+      - name: Publish Latest Download Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if gh release view latest >/dev/null 2>&1; then
+            gh release upload latest dist/VoiceParty.apk --clobber
+          else
+            gh release create latest dist/VoiceParty.apk \
+              --title "Voice Party Latest APK" \
+              --notes "Latest Android APK build. Tap VoiceParty.apk to download and install."
+          fi
