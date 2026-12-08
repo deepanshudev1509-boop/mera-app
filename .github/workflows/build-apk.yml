@@ -11,10 +11,10 @@ jobs:
       - name: Unzip Project
         run: |
           unzip -q "Deep130209-Android-Project.zip" -d extracted
-          shopt -s dotglob
           INNER=$(find extracted -name "gradlew" -printf '%h\n' | head -n 1)
           echo "PROJECT_DIR=$INNER" >> $GITHUB_ENV
-          ls -R $INNER | head -n 100
+          echo "Inner: $INNER"
+          ls "$INNER"
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
@@ -24,13 +24,10 @@ jobs:
         run: |
           cd "$PROJECT_DIR"
           chmod +x gradlew
-          ./gradlew assembleDebug > build.log 2>&1 || true
-          echo "===== ERROR START ====="
-          grep -A 25 "What went wrong" build.log || grep -A 25 "FAILED" build.log || tail -n 100 build.log
-          echo "===== ERROR END ====="
-          cp build.log ../build.log
-      - name: Upload Log
+          ./gradlew assembleDebug
+          find . -name "*.apk"
+      - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: error-log
-          path: build.log
+          name: app-debug-apk
+          path: extracted/**/*.apk
